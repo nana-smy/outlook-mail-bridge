@@ -4,8 +4,34 @@ from __future__ import annotations
 import sys
 
 
+def _selftest() -> int:
+    """Verify that the packaged build can import its native dependencies."""
+    import importlib
+
+    missing = []
+    for name in ("webview", "emailproxy", "cryptography", "pystray"):
+        try:
+            importlib.import_module(name)
+        except Exception:
+            missing.append(name)
+    if missing:
+        try:
+            from . import paths
+
+            (paths.data_dir() / "selftest.log").write_text(
+                "missing modules: %s\n" % ", ".join(missing), encoding="utf-8"
+            )
+        except Exception:
+            pass
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+
+    if "--selftest" in args:
+        return _selftest()
 
     if "--run-proxy" in args:
         # Hand the remaining arguments to email-oauth2-proxy's own CLI parser.

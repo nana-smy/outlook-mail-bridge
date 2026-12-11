@@ -54,6 +54,17 @@ jobs:
       - name: Build executable
         run: pyinstaller --noconfirm --clean build.spec
 
+      - name: Smoke test packaged app
+        shell: pwsh
+        run: |
+          $exe = "dist\OutlookMailBridge\OutlookMailBridge.exe"
+          if (-not (Test-Path $exe)) { throw "executable was not built" }
+          & $exe --selftest
+          if ($LASTEXITCODE -ne 0) {
+            throw "packaged app failed its dependency self-test (exit $LASTEXITCODE)"
+          }
+          Write-Host "self-test passed"
+
       - name: Assemble portable package
         shell: pwsh
         run: |

@@ -7,7 +7,7 @@ from pathlib import Path
 
 APP_NAME = "Outlook Mail Bridge"
 APP_ID = "OutlookMailBridge"
-APP_VERSION = "1.0.1"
+APP_VERSION = "1.0.2"
 
 
 def is_frozen() -> bool:

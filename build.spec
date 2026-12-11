@@ -5,9 +5,12 @@ hidden = [
     "emailproxy",
     "pystray",
     "PIL._tkinter_finder",
+    "webview",
     "webview.platforms.edgechromium",
     "webview.platforms.winforms",
 ]
+hidden += collect_submodules("webview")
+hidden += collect_submodules("emailproxy")
 hidden += collect_submodules("clr_loader")
 hidden += collect_submodules("pythonnet")
 
