@@ -59,9 +59,11 @@ jobs:
         run: |
           $exe = "dist\OutlookMailBridge\OutlookMailBridge.exe"
           if (-not (Test-Path $exe)) { throw "executable was not built" }
-          & $exe --selftest
-          if ($LASTEXITCODE -ne 0) {
-            throw "packaged app failed its dependency self-test (exit $LASTEXITCODE)"
+          $proc = Start-Process -FilePath $exe -ArgumentList "--selftest" -PassThru -Wait
+          if ($proc.ExitCode -ne 0) {
+            $log = "$env:APPDATA\OutlookMailBridge\selftest.log"
+            if (Test-Path $log) { Get-Content $log }
+            throw "packaged app failed its dependency self-test (exit $($proc.ExitCode))"
           }
           Write-Host "self-test passed"
 
