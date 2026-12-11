@@ -1,0 +1,29 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# generated binary assets
+assets/icon.ico
+assets/icon.png
+
+# runtime data (never commit secrets)
+data/
+portable.marker
+*.cache
+*.log
+local-tls/
+settings.json
+runtime.json
+boot.log
+
+# tooling
+.pytest_cache/
+.mypy_cache/
+.idea/
+.vscode/
+.DS_Store

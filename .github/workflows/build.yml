@@ -1,0 +1,94 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pillow
+
+      - name: Run tests
+        run: python -m pytest tests -v
+
+  package:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller pillow
+
+      - name: Generate icon
+        run: python assets/make_icon.py
+
+      - name: Build executable
+        run: pyinstaller --noconfirm --clean build.spec
+
+      - name: Assemble portable package
+        shell: pwsh
+        run: |
+          $version = "1.0.0"
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $version = $env:GITHUB_REF.Substring(11)
+          }
+          $portable = "OutlookMailBridge-Portable-$version"
+          New-Item -ItemType Directory -Force -Path "dist\$portable" | Out-Null
+          Copy-Item "dist\OutlookMailBridge\*" "dist\$portable" -Recurse
+          New-Item -ItemType File -Force -Path "dist\$portable\portable.marker" | Out-Null
+          Compress-Archive -Path "dist\$portable\*" -DestinationPath "dist\$portable.zip" -Force
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Build installer
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "installer\setup.iss"
+
+      - name: Upload portable build
+        uses: actions/upload-artifact@v4
+        with:
+          name: portable
+          path: dist/OutlookMailBridge-Portable-*.zip
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/installer/*.exe
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/OutlookMailBridge-Portable-*.zip
+            dist/installer/*.exe
+          generate_release_notes: true

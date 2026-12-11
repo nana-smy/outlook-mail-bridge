@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Outlook Mail Bridge</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2.5" y="5" width="19" height="14" rx="2.5"></rect>
+          <path d="M3 6.5 12 13l9-6.5"></path>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>Outlook Mail Bridge</h1>
+        <p>为不支持现代认证的邮件客户端接管 Outlook 登录</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span id="statusBadge" class="badge badge-idle"><span class="dot"></span>正在读取状态…</span>
+      <button id="btnToggle" class="btn btn-primary">启动服务</button>
+    </div>
+  </header>
+
+  <main class="content">
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>账户</h2>
+          <p class="hint">添加要去授权访问的 Outlook 邮箱，授权一次即可长期使用。</p>
+        </div>
+        <button id="btnAddToggle" class="btn btn-ghost">添加账户</button>
+      </div>
+
+      <form id="addForm" class="add-form hidden">
+        <label class="field">
+          <span>邮箱地址</span>
+          <input id="inputEmail" type="email" placeholder="name@outlook.com" autocomplete="off" />
+        </label>
+        <label class="field">
+          <span>Client ID（留空使用内置）</span>
+          <input id="inputClientId" type="text" placeholder="可选：自建 Azure 应用的 client_id" autocomplete="off" />
+        </label>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">保存</button>
+          <button type="button" id="btnAddCancel" class="btn btn-ghost">取消</button>
+        </div>
+      </form>
+
+      <ul id="accountList" class="account-list"></ul>
+      <p id="accountEmpty" class="empty">还没有账户，先添加一个邮箱。</p>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>客户端连接设置</h2>
+          <p class="hint">在 Windows 邮件、Foxmail 等客户端里按下面的参数手动添加 IMAP 账户。</p>
+        </div>
+        <button id="btnCopy" class="btn btn-ghost">复制全部</button>
+      </div>
+      <div class="kv-grid">
+        <div class="kv"><span>服务器</span><strong>127.0.0.1</strong></div>
+        <div class="kv"><span>IMAP 端口</span><strong id="kvImap">1143</strong></div>
+        <div class="kv"><span>SMTP 端口</span><strong id="kvSmtp">1587</strong></div>
+        <div class="kv"><span>密码</span><strong>proxy</strong></div>
+      </div>
+      <p class="notice">连接方式选「IMAP」，用户名填完整邮箱，密码填 <code>proxy</code>，不要勾选 SSL / 加密连接。程序已在本地处理加密。</p>
+    </section>
+
+    <div class="grid-2">
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2>常规设置</h2>
+            <p class="hint">开机自启与本地端口。</p>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="row-text">
+            <strong>开机自动启动</strong>
+            <span>登录 Windows 后静默拉起后台服务</span>
+          </div>
+          <label class="switch">
+            <input id="chkAutostart" type="checkbox" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="row">
+          <div class="row-text">
+            <strong>本地证书</strong>
+            <span id="certState">检查中…</span>
+          </div>
+          <button id="btnCert" class="btn btn-ghost">重新安装</button>
+        </div>
+
+        <form id="portForm" class="port-form">
+          <label class="field compact">
+            <span>IMAP 端口</span>
+            <input id="inputImapPort" type="number" min="1024" max="65000" />
+          </label>
+          <label class="field compact">
+            <span>SMTP 端口</span>
+            <input id="inputSmtpPort" type="number" min="1024" max="65000" />
+          </label>
+          <button type="submit" class="btn btn-primary">应用</button>
+        </form>
+
+        <div class="row">
+          <div class="row-text">
+            <strong>数据目录</strong>
+            <span id="dataDir">—</span>
+          </div>
+          <button id="btnDataDir" class="btn btn-ghost">打开</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2>运行日志</h2>
+            <p class="hint">排查连接问题时先看这里。</p>
+          </div>
+          <div class="log-actions">
+            <select id="logSelect" class="select">
+              <option value="proxy">代理</option>
+              <option value="pump">转发</option>
+              <option value="auth">授权</option>
+            </select>
+            <button id="btnRefreshLog" class="btn btn-ghost">刷新</button>
+          </div>
+        </div>
+        <pre id="logBox" class="log-box">加载中…</pre>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div id="toast" class="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "outlook-mail-bridge"
+version = "1.0.0"
+description = "OAuth2 bridge that lets classic mail clients talk to Outlook.com and Microsoft 365"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Outlook Mail Bridge contributors" }]
+keywords = ["outlook", "oauth2", "imap", "smtp", "windows-mail", "email"]
+classifiers = [
+    "Environment :: Win32 (MS Windows)",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Topic :: Communications :: Email",
+]
+dependencies = [
+    "email-oauth2-proxy>=2025.1.1",
+    "pywebview>=5.1",
+    "cryptography>=42.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pyinstaller>=6.6", "pillow>=10"]
+
+[project.gui-scripts]
+outlook-mail-bridge = "outlookbridge.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/nana-smy/outlook-mail-bridge"
+Issues = "https://github.com/nana-smy/outlook-mail-bridge/issues"
+
+[tool.setuptools]
+packages = ["outlookbridge"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

@@ -1,0 +1,179 @@
+"""Greeting-aware TCP pump.
+
+Windows Mail opens an IMAP connection and sends commands without waiting for the
+server greeting. email-oauth2-proxy closes such connections immediately, so this
+pump sits in front of it: it connects to the backend, forwards the greeting to the
+client, and only then starts relaying bytes in both directions.
+
+Each listen port accepts both implicit TLS and plaintext clients, decided by the
+first byte of the stream (0x16 == TLS handshake).
+"""
+from __future__ import annotations
+
+import socket
+import ssl
+import threading
+import time
+import traceback
+from datetime import datetime
+from pathlib import Path
+
+from . import paths
+from .settings import get_settings
+
+LOG_MAX_BYTES = 1_000_000
+
+
+def _log(message: str, log_path: Path | None = None) -> None:
+    target = log_path or paths.pump_log_path()
+    try:
+        if target.exists() and target.stat().st_size > LOG_MAX_BYTES:
+            target.replace(target.with_suffix(".old.log"))
+    except Exception:
+        pass
+    line = "%s %s\n" % (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), message)
+    try:
+        with open(target, "a", encoding="utf-8") as handle:
+            handle.write(line)
+    except Exception:
+        pass
+
+
+class Pump:
+    def __init__(self, routes: dict[int, tuple[int, int]], cert_path: Path, key_path: Path):
+        self.routes = routes
+        self.log_path = paths.pump_log_path()
+        self.server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.server_ctx.load_cert_chain(str(cert_path), str(key_path))
+        self.client_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        self.client_ctx.check_hostname = False
+        self.client_ctx.verify_mode = ssl.CERT_NONE
+        self._sockets: list[socket.socket] = []
+        self._stop = threading.Event()
+
+    # -- plumbing -----------------------------------------------------------
+    def _pump(self, src, dst, tag: str) -> None:
+        total = 0
+        try:
+            while not self._stop.is_set():
+                data = src.recv(65536)
+                if not data:
+                    break
+                total += len(data)
+                dst.sendall(data)
+        except Exception:
+            pass
+        finally:
+            try:
+                dst.shutdown(socket.SHUT_WR)
+            except Exception:
+                pass
+            _log("%s closed after %d bytes" % (tag, total), self.log_path)
+
+    def _handle(self, conn: socket.socket, port: int) -> None:
+        tls_port, plain_port = self.routes[port]
+        upstream = None
+        try:
+            conn.settimeout(1.5)
+            try:
+                first = conn.recv(1, socket.MSG_PEEK)
+            except (socket.timeout, TimeoutError):
+                # The client is politely waiting for the greeting: treat it as plaintext.
+                first = b""
+            except Exception:
+                return
+            if not first:
+                upstream = socket.create_connection(("127.0.0.1", plain_port), timeout=30)
+                mode = "plain"
+            elif first[:1] == b"\x16":
+                conn = self.server_ctx.wrap_socket(conn, server_side=True)
+                raw = socket.create_connection(("127.0.0.1", tls_port), timeout=30)
+                upstream = self.client_ctx.wrap_socket(raw, server_hostname="127.0.0.1")
+                mode = "tls"
+            else:
+                upstream = socket.create_connection(("127.0.0.1", plain_port), timeout=30)
+                mode = "plain"
+            conn.settimeout(None)
+
+            greeting = b""
+            upstream.settimeout(60)
+            try:
+                greeting = upstream.recv(8192)
+            except Exception as exc:
+                _log("%s greeting error: %r" % (port, exc), self.log_path)
+            if greeting:
+                try:
+                    conn.sendall(greeting)
+                except Exception as exc:
+                    _log("%s send greeting failed: %r" % (port, exc), self.log_path)
+                    return
+            upstream.settimeout(None)
+            threading.Thread(
+                target=self._pump, args=(conn, upstream, "%s client->proxy" % port), daemon=True
+            ).start()
+            self._pump(upstream, conn, "%s proxy->client" % port)
+            _log("%s %s relay started" % (port, mode), self.log_path)
+        except Exception as exc:
+            _log("%s handle error: %r" % (port, exc), self.log_path)
+        finally:
+            for sock in (conn, upstream):
+                try:
+                    if sock is not None:
+                        sock.close()
+                except Exception:
+                    pass
+
+    def _serve(self, port: int) -> None:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("127.0.0.1", port))
+        sock.listen(64)
+        sock.settimeout(1.0)
+        self._sockets.append(sock)
+        _log("listening on %s" % port, self.log_path)
+        while not self._stop.is_set():
+            try:
+                conn, _addr = sock.accept()
+            except socket.timeout:
+                continue
+            except Exception as exc:
+                _log("accept error on %s: %r" % (port, exc), self.log_path)
+                break
+            threading.Thread(target=self._handle, args=(conn, port), daemon=True).start()
+
+    # -- lifecycle ----------------------------------------------------------
+    def start(self) -> None:
+        for port in self.routes:
+            threading.Thread(target=self._serve, args=(port,), daemon=True).start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        for sock in self._sockets:
+            try:
+                sock.close()
+            except Exception:
+                pass
+
+
+def build_routes() -> dict[int, tuple[int, int]]:
+    settings = get_settings()
+    return {
+        settings.imap_port: (settings.imap_tls_port, settings.imap_plain_port),
+        settings.smtp_port: (settings.smtp_tls_port, settings.smtp_plain_port),
+    }
+
+
+def run_forever() -> None:
+    from .certs import ensure_certificates
+
+    cert, key, _ = ensure_certificates()
+    pump = Pump(build_routes(), cert, key)
+    pump.start()
+    _log("pump started", paths.pump_log_path())
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        pump.stop()
+    except Exception:  # pragma: no cover - defensive
+        _log(traceback.format_exc(), paths.pump_log_path())
