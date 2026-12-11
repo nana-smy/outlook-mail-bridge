@@ -100,3 +100,59 @@ def test_pump_routes_follow_settings(tmp_path, monkeypatch):
     assert routes[2143] == (2144, 2145)
     assert routes[2587] == (2588, 2589)
     settings_module._current = None
+
+
+def _legacy_cert_without_ip():
+    import datetime
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "127.0.0.1")])
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_after(now + datetime.timedelta(days=3000))
+        .add_extension(
+            x509.SubjectAlternativeName([x509.DNSName("localhost")]), critical=False
+        )
+        .sign(key, hashes.SHA256())
+    )
+    key_pem = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.TraditionalOpenSSL,
+        serialization.NoEncryption(),
+    )
+    return cert.public_bytes(serialization.Encoding.PEM), key_pem
+
+
+def test_ensure_certificates_replaces_legacy_certificate(tmp_path, monkeypatch):
+    import ipaddress
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+
+    from outlookbridge import certs, paths
+
+    monkeypatch.setenv("OUTLOOKBRIDGE_DATA", str(tmp_path))
+    tls = paths.tls_dir()
+    cert_pem, key_pem = _legacy_cert_without_ip()
+    (tls / "cert.pem").write_bytes(cert_pem)
+    (tls / "key.pem").write_bytes(key_pem)
+    legacy_thumb = x509.load_pem_x509_certificate(cert_pem).fingerprint(hashes.SHA1()).hex().upper()
+
+    certs.ensure_certificates()
+
+    new_thumb = certs.thumbprint()
+    assert new_thumb != legacy_thumb, "legacy certificate without IP SAN must be replaced"
+    rebuilt = x509.load_pem_x509_certificate(certs.cert_paths()[0].read_bytes())
+    san = rebuilt.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    assert ipaddress.ip_address("127.0.0.1") in san.get_values_for_type(x509.IPAddress)
+    assert certs.needs_rebuild(certs.cert_paths()[0]) is False

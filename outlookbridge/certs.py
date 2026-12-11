@@ -90,9 +90,29 @@ def _is_expiring(cert_pem_path: Path) -> bool:
         return True
 
 
+def _missing_loopback_ip(cert_pem_path: Path) -> bool:
+    """True when the certificate cannot serve 127.0.0.1 by IP.
+
+    Clients (notably Windows Mail) connect to 127.0.0.1 and validate the
+    hostname against the SAN. A certificate carrying only ``DNS:localhost``
+    fails that check, so such certificates must be replaced.
+    """
+    try:
+        cert = x509.load_pem_x509_certificate(cert_pem_path.read_bytes())
+        ext = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName)
+        ips = {str(value) for value in ext.value.get_values_for_type(x509.IPAddress)}
+    except Exception:
+        return True
+    return "127.0.0.1" not in ips
+
+
+def needs_rebuild(cert_pem_path: Path) -> bool:
+    return _is_expiring(cert_pem_path) or _missing_loopback_ip(cert_pem_path)
+
+
 def ensure_certificates(force: bool = False) -> tuple[Path, Path, Path]:
     cert_pem, key_pem, cert_der = cert_paths()
-    if force or not cert_pem.exists() or not key_pem.exists() or _is_expiring(cert_pem):
+    if force or not cert_pem.exists() or not key_pem.exists() or needs_rebuild(cert_pem):
         cert_bytes, key_bytes = _build_certificate()
         cert_pem.write_bytes(cert_bytes)
         key_pem.write_bytes(key_bytes)
