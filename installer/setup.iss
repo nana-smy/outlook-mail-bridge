@@ -2,7 +2,9 @@
 ; Build with: iscc installer\setup.iss
 
 #define MyAppName "Outlook Mail Bridge"
-#define MyAppVersion "1.0.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "1.0.0"
+#endif
 #define MyAppPublisher "Outlook Mail Bridge contributors"
 #define MyAppURL "https://github.com/nana-smy/outlook-mail-bridge"
 #define MyAppExeName "OutlookMailBridge.exe"
@@ -32,7 +34,9 @@ PrivilegesRequiredOverridesAllowed=dialog
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
+#if FileExists(AddBackslash(CompilerPath) + "Languages\ChineseSimplified.isl")
 Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+#endif
 
 [Tasks]
 Name: "autostart"; Description: "登录 Windows 时自动启动服务"; GroupDescription: "附加任务:"; Flags: unchecked
