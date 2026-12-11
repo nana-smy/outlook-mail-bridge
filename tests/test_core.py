@@ -58,6 +58,37 @@ def test_autostart_command_uses_hidden_flag():
     assert "--hidden" in autostart.launch_command()
 
 
+def test_autostart_falls_back_to_startup_shortcut(tmp_path, monkeypatch):
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    monkeypatch.setattr(autostart, "_write_run_key", lambda: False)
+    monkeypatch.setattr(autostart, "_write_shortcut", lambda: True)
+
+    assert autostart.enable() is True
+
+
+def test_autostart_detects_startup_shortcut(tmp_path, monkeypatch):
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    monkeypatch.setattr(autostart, "_run_key_value", lambda: None)
+
+    target = autostart.shortcut_path()
+    assert target is not None
+    assert autostart.is_enabled() is False
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(b"stub")
+    assert autostart.is_enabled() is True
+
+
+def test_autostart_disable_clears_both_locations(tmp_path, monkeypatch):
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    calls = []
+    monkeypatch.setattr(autostart, "_remove_run_key", lambda: calls.append("run") or True)
+    monkeypatch.setattr(autostart, "_remove_shortcut", lambda: calls.append("link") or True)
+
+    assert autostart.disable() is True
+    assert sorted(calls) == ["link", "run"]
+
+
 def test_pump_routes_follow_settings(tmp_path, monkeypatch):
     monkeypatch.setenv("OUTLOOKBRIDGE_DATA", str(tmp_path))
     from outlookbridge import settings as settings_module
