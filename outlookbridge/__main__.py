@@ -4,10 +4,23 @@ from __future__ import annotations
 import sys
 
 
+def _add_vendor_to_path() -> None:
+    """Make the vendored emailproxy module importable when running from source."""
+    from . import paths
+
+    try:
+        vendor = paths.app_dir() / "vendor"
+        if vendor.is_dir() and str(vendor) not in sys.path:
+            sys.path.insert(0, str(vendor))
+    except Exception:
+        pass
+
+
 def _selftest() -> int:
     """Verify that the packaged build can import its native dependencies."""
     import importlib
 
+    _add_vendor_to_path()
     missing = []
     for name in ("webview", "emailproxy", "cryptography", "pystray"):
         try:
@@ -36,6 +49,7 @@ def main(argv: list[str] | None = None) -> int:
     if "--run-proxy" in args:
         # Hand the remaining arguments to email-oauth2-proxy's own CLI parser.
         sys.argv = [sys.argv[0]] + [item for item in args if item != "--run-proxy"]
+        _add_vendor_to_path()
         import emailproxy
 
         emailproxy.App()

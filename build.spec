@@ -18,7 +18,7 @@ block_cipher = None
 
 a = Analysis(
     ["run.py"],
-    pathex=["."],
+    pathex=[".", "vendor"],
     binaries=[],
     datas=[("web", "web"), ("assets/icon.ico", "assets")],
     hiddenimports=hidden,
