@@ -124,7 +124,8 @@ pyinstaller --noconfirm build.spec     # 打包到 dist/OutlookMailBridge
 outlookbridge/
   api.py        前端调用的接口层
   app.py        WebView 窗口
-  autostart.py  开机自启（HKCU Run）
+  autostart.py  开机自启（HKCU Run，失败时回退启动文件夹快捷方式）
+  shortcut.py   用 ctypes 生成 .lnk（无需 pywin32）
   bootstrap.py  无窗口启动
   certs.py      自签证书生成与信任安装
   paths.py      路径与常量
@@ -135,6 +136,10 @@ web/            界面（HTML/CSS/JS，无构建步骤）
 installer/      Inno Setup 脚本
 tests/          单元测试
 ```
+
+## 第三方组件
+
+`emailproxy.py` 来自 [email-oauth2-proxy](https://github.com/simonrob/email-oauth2-proxy)（作者 Simon Robinson，Apache License 2.0），以未修改的单文件形式随仓库分发，因为它没有发布到 PyPI。升级时替换该文件后重跑构建与 `--selftest`。
 
 ## 许可证
 
