@@ -1,6 +1,7 @@
 pywebview==6.2.1
 cryptography>=42.0
 pystray>=0.19
+pyasyncore>=1.0.4
 
-# email-oauth2-proxy is not published on PyPI. Its single-file build is vendored
-# at vendor/emailproxy.py and picked up through build.spec / PYTHONPATH.
+# email-oauth2-proxy is not published on PyPI. Its single-file build is bundled
+# as emailproxy.py at the repository root (Apache 2.0, unmodified).
