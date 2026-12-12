@@ -67,6 +67,16 @@ jobs:
           }
           Write-Host "self-test passed"
 
+      - name: Verify CA bundle is bundled
+        shell: pwsh
+        run: |
+          $bundle = "dist\OutlookMailBridge\_internal\certifi\cacert.pem"
+          if (-not (Test-Path $bundle)) {
+            throw "certifi cacert.pem missing from the build - upstream TLS will fall back to the Windows store and fail intermittently"
+          }
+          if ((Get-Item $bundle).Length -lt 100000) { throw "certifi cacert.pem looks truncated" }
+          Write-Host "certifi bundle present ($((Get-Item $bundle).Length) bytes)"
+
       - name: Assemble portable package
         shell: pwsh
         run: |

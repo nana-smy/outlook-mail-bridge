@@ -2,6 +2,10 @@ pywebview==6.2.1
 cryptography>=42.0
 pystray>=0.19
 pyasyncore>=1.0.4
+# CA bundle for upstream TLS. Without it the frozen build falls back to the
+# Windows certificate store and connections to outlook.office365.com fail
+# intermittently, which the mail client reports as "update your password".
+certifi>=2024.0
 
 # email-oauth2-proxy is not published on PyPI. Its single-file build is bundled
 # as emailproxy.py at the repository root (Apache 2.0, unmodified).

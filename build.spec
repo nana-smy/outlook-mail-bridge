@@ -1,8 +1,9 @@
 # -*- mode: python ; coding: utf-8 -*-
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_submodules, collect_data_files
 
 hidden = [
     "emailproxy",
+    "certifi",
     "pystray",
     "PIL._tkinter_finder",
     "webview",
@@ -20,7 +21,7 @@ a = Analysis(
     ["run.py"],
     pathex=["."],
     binaries=[],
-    datas=[("web", "web"), ("assets/icon.ico", "assets")],
+    datas=[("web", "web"), ("assets/icon.ico", "assets")] + collect_data_files("certifi"),
     hiddenimports=hidden,
     hookspath=[],
     hooksconfig={},

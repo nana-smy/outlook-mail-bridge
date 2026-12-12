@@ -52,6 +52,26 @@ class Pump:
         self._stop = threading.Event()
 
     # -- plumbing -----------------------------------------------------------
+    UPSTREAM_WAIT_SECONDS = 20.0
+
+    def _connect(self, port: int) -> socket.socket:
+        """Connect to the backend, tolerating one that is still starting up.
+
+        At logon the mail client can reach this listener before emailproxy has
+        finished initialising. Retrying here makes the client wait a moment
+        instead of receiving a dropped connection, which Windows Mail surfaces
+        as "update your password".
+        """
+        deadline = time.time() + self.UPSTREAM_WAIT_SECONDS
+        while True:
+            try:
+                return socket.create_connection(("127.0.0.1", port), timeout=5)
+            except OSError as exc:
+                if time.time() >= deadline:
+                    raise
+                _log("backend %s not ready (%r) - retrying" % (port, exc), self.log_path)
+                time.sleep(0.5)
+
     def _pump(self, src, dst, tag: str) -> None:
         total = 0
         try:
@@ -83,15 +103,15 @@ class Pump:
             except Exception:
                 return
             if not first:
-                upstream = socket.create_connection(("127.0.0.1", plain_port), timeout=30)
+                upstream = self._connect(plain_port)
                 mode = "plain"
             elif first[:1] == b"\x16":
                 conn = self.server_ctx.wrap_socket(conn, server_side=True)
-                raw = socket.create_connection(("127.0.0.1", tls_port), timeout=30)
+                raw = self._connect(tls_port)
                 upstream = self.client_ctx.wrap_socket(raw, server_hostname="127.0.0.1")
                 mode = "tls"
             else:
-                upstream = socket.create_connection(("127.0.0.1", plain_port), timeout=30)
+                upstream = self._connect(plain_port)
                 mode = "plain"
             conn.settimeout(None)
 
