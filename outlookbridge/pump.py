@@ -23,6 +23,16 @@ from .settings import get_settings
 
 LOG_MAX_BYTES = 1_000_000
 
+# Windows Mail syncs several folders at once, so it opens a burst of IMAP
+# sessions. Microsoft's endpoint caps concurrent sessions per mailbox: measured
+# 6 concurrent logins all succeed, 8 leave half refused, 11 are all refused with
+# "NO User is authenticated but not connected", which the client reports as a
+# bad password. Keeping upstream sessions under that cap makes the client wait
+# a moment instead of being told its credentials are wrong.
+IMAP_UPSTREAM_LIMIT = 5
+SMTP_UPSTREAM_LIMIT = 2
+UPSTREAM_SLOT_TIMEOUT = 60.0
+
 
 def _log(message: str, log_path: Path | None = None) -> None:
     target = log_path or paths.pump_log_path()
@@ -40,8 +50,15 @@ def _log(message: str, log_path: Path | None = None) -> None:
 
 
 class Pump:
-    def __init__(self, routes: dict[int, tuple[int, int]], cert_path: Path, key_path: Path):
+    def __init__(
+        self,
+        routes: dict[int, tuple[int, int]],
+        cert_path: Path,
+        key_path: Path,
+        limits: dict[int, int] | None = None,
+    ):
         self.routes = routes
+        self.limits = limits or {}
         self.log_path = paths.pump_log_path()
         self.server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.server_ctx.load_cert_chain(str(cert_path), str(key_path))
@@ -50,6 +67,10 @@ class Pump:
         self.client_ctx.verify_mode = ssl.CERT_NONE
         self._sockets: list[socket.socket] = []
         self._stop = threading.Event()
+        self._slots = {
+            port: threading.BoundedSemaphore(self.limits.get(port, IMAP_UPSTREAM_LIMIT))
+            for port in routes
+        }
 
     # -- plumbing -----------------------------------------------------------
     UPSTREAM_WAIT_SECONDS = 20.0
@@ -93,6 +114,8 @@ class Pump:
     def _handle(self, conn: socket.socket, port: int) -> None:
         tls_port, plain_port = self.routes[port]
         upstream = None
+        slot = self._slots.get(port)
+        held = False
         try:
             conn.settimeout(1.5)
             try:
@@ -102,6 +125,19 @@ class Pump:
                 first = b""
             except Exception:
                 return
+            if slot is not None:
+                if not slot.acquire(timeout=UPSTREAM_SLOT_TIMEOUT):
+                    _log(
+                        "%s upstream busy for %.0fs - turning the client away"
+                        % (port, UPSTREAM_SLOT_TIMEOUT),
+                        self.log_path,
+                    )
+                    try:
+                        conn.sendall(b"* BYE [UNAVAILABLE] local proxy busy, retry shortly\r\n")
+                    except Exception:
+                        pass
+                    return
+                held = True
             if not first:
                 upstream = self._connect(plain_port)
                 mode = "plain"
@@ -140,6 +176,11 @@ class Pump:
                 try:
                     if sock is not None:
                         sock.close()
+                except Exception:
+                    pass
+            if held:
+                try:
+                    slot.release()
                 except Exception:
                     pass
 
@@ -183,11 +224,19 @@ def build_routes() -> dict[int, tuple[int, int]]:
     }
 
 
+def build_limits() -> dict[int, int]:
+    settings = get_settings()
+    return {
+        settings.imap_port: IMAP_UPSTREAM_LIMIT,
+        settings.smtp_port: SMTP_UPSTREAM_LIMIT,
+    }
+
+
 def run_forever() -> None:
     from .certs import ensure_certificates
 
     cert, key, _ = ensure_certificates()
-    pump = Pump(build_routes(), cert, key)
+    pump = Pump(build_routes(), cert, key, build_limits())
     pump.start()
     _log("pump started", paths.pump_log_path())
     try:

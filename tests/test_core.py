@@ -156,3 +156,59 @@ def test_ensure_certificates_replaces_legacy_certificate(tmp_path, monkeypatch):
     san = rebuilt.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
     assert ipaddress.ip_address("127.0.0.1") in san.get_values_for_type(x509.IPAddress)
     assert certs.needs_rebuild(certs.cert_paths()[0]) is False
+
+
+def test_pump_upstream_limits_follow_settings(tmp_path, monkeypatch):
+    monkeypatch.setenv("OUTLOOKBRIDGE_DATA", str(tmp_path))
+    from outlookbridge import settings as settings_module
+
+    settings_module._current = Settings(imap_port=2143, smtp_port=2587)
+    from outlookbridge.pump import IMAP_UPSTREAM_LIMIT, SMTP_UPSTREAM_LIMIT, build_limits
+
+    limits = build_limits()
+    assert limits[2143] == IMAP_UPSTREAM_LIMIT
+    assert limits[2587] == SMTP_UPSTREAM_LIMIT
+    # Microsoft refuses concurrent IMAP sessions above a small cap, and the
+    # client reads that refusal as a bad password, so stay well under it.
+    assert 2 <= IMAP_UPSTREAM_LIMIT <= 6
+    settings_module._current = None
+
+
+def test_pump_gate_created_per_listen_port(tmp_path, monkeypatch):
+    monkeypatch.setenv("OUTLOOKBRIDGE_DATA", str(tmp_path))
+    from outlookbridge import certs, settings as settings_module
+
+    settings_module._current = Settings(imap_port=2143, smtp_port=2587)
+    from outlookbridge.pump import IMAP_UPSTREAM_LIMIT, Pump, build_limits, build_routes
+
+    cert, key, _ = certs.ensure_certificates()
+    pump = Pump(build_routes(), cert, key, build_limits())
+
+    assert set(pump._slots) == {2143, 2587}
+    assert pump._slots[2143]._value == IMAP_UPSTREAM_LIMIT
+    settings_module._current = None
+
+
+def test_pump_gate_turns_client_away_only_when_saturated(tmp_path, monkeypatch):
+    """The gate must hand out exactly `limit` slots and refuse the next one."""
+    monkeypatch.setenv("OUTLOOKBRIDGE_DATA", str(tmp_path))
+    from outlookbridge import settings as settings_module
+
+    settings_module._current = Settings(imap_port=2143, smtp_port=2587)
+    from outlookbridge.pump import IMAP_UPSTREAM_LIMIT, Pump, build_limits, build_routes
+
+    from outlookbridge import certs
+
+    cert, key, _ = certs.ensure_certificates()
+    pump = Pump(build_routes(), cert, key, build_limits())
+    slot = pump._slots[2143]
+
+    held = [slot.acquire(timeout=0) for _ in range(IMAP_UPSTREAM_LIMIT)]
+    assert all(held)
+    assert slot.acquire(timeout=0) is False
+
+    for _ in held:
+        slot.release()
+    assert slot.acquire(timeout=0) is True
+    slot.release()
+    settings_module._current = None
