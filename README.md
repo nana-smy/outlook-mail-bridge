@@ -101,6 +101,38 @@ python -m outlookbridge
 **Q：会不会把我的邮件内容传出去？**
 不会。程序只做协议转换，流量直连微软服务器，不经过任何第三方。
 
+## 卸载
+
+### 安装包安装的
+
+「设置 → 应用 → 已安装的应用」里找 **Outlook Mail Bridge**，点卸载即可。
+
+### 便携版 / 解压覆盖部署的
+
+仓库根目录带一个 `uninstall.ps1`，在 PowerShell 里执行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
+```
+
+它会依次：停掉后台服务 → 删开机自启和快捷方式 → 删程序目录 → 删数据目录 → 清掉受信任根里的自签证书（`CN=127.0.0.1, O=Local OAuth2 Mail Proxy`）。
+
+两个可选开关：
+
+- `-KeepCredentials`：保留 `emailproxy.cache`，重装后不用重新授权
+- `-PurgeSystemCertificates`：连 `LocalMachine\Root` 里那张一起清，需要管理员权限
+
+脚本放在程序目录里直接运行也没问题，它会把自己复制到临时目录再执行，避免「删除自己正在占用的目录」。
+
+### 手动清理
+
+1. 在邮件客户端里删掉指向 `127.0.0.1:1143` 的账户，否则它会一直重连
+2. 退出 `OutlookMailBridge.exe`，删掉 `%LOCALAPPDATA%\Programs\Outlook Mail Bridge`
+3. 删掉 `%APPDATA%\OutlookMailBridge`（设置、令牌缓存、私钥、日志都在这里）
+4. `certmgr.msc` → 受信任的根证书颁发机构 → 删掉 `CN=127.0.0.1, O=Local OAuth2 Mail Proxy`
+
+> 曾经用管理员权限导入过系统级证书的话，`LocalMachine\Root` 里还有一张，需要再删一次。
+
 ## 安全说明
 
 - 令牌缓存（`emailproxy.cache`）用客户端密码（默认 `proxy`）加密，请不要把这个文件分享给别人。
